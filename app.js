@@ -56,7 +56,7 @@
   }
 
   function renderChart(result) {
-    var chart = $("chart"), summary = $("summary");
+    var chart = $("chart"), summary = $("summary"), starts;
     if (!result) {
       summary.textContent = CycleModel.runs(state.period).length < 3
         ? "Mark at least 3 periods (or import a CSV) to get a prediction."
@@ -81,7 +81,7 @@
     }];
     if (result) {
       var x = result.days.map(iso), next = iso(result.nextStart);
-      var starts = showYear ? CycleModel.forecast(state.period, knownUntil(), today() + 365) : result;
+      starts = showYear ? CycleModel.forecast(state.period, knownUntil(), today() + 365) : result;
       traces.push({ type: "bar", name: "start", x: starts.days.map(iso), y: starts.startProb, width: DAY,
         marker: { color: "orange" }, opacity: 0.7, hovertemplate: hover + "<extra>start</extra>" });
       traces.push({ type: "scatter", mode: "lines", name: "pain", x: x, y: result.painProb,
@@ -91,7 +91,14 @@
     }
     var center = result ? result.nextStart : knownUntil();
     var range = [center - 45, center + 15];
-    if (result && showYear) range = [today() - 30, today() + 365];
+    var top = 1.05;
+    if (result && showYear) {
+      // only the prediction: no logged periods, and the y axis fits the probabilities
+      range = [Math.min(today(), result.nextStart) - 7, today() + 365];
+      traces.shift();
+      top = 1.1 * Math.max.apply(null, starts.startProb.concat(result.painProb));
+      traces[traces.length - 1].y = [0, top];
+    }
     Plotly.react(chart, traces, {
       barmode: "overlay", dragmode: "pan",
       margin: { l: 40, r: 8, t: 40, b: 30 },
@@ -103,7 +110,7 @@
           { count: 6, label: "6m", step: "month", stepmode: "backward" },
           { step: "all", label: "all" }] }
       },
-      yaxis: { range: [0, 1.05], tickformat: ".0%", fixedrange: true }
+      yaxis: { range: [0, top], tickformat: ".0%", fixedrange: true }
     }, { responsive: true, displayModeBar: false, scrollZoom: true });
   }
 
