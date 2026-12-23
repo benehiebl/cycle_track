@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cycle Prediction</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#c62828">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section class="card">
+    <div id="summary" aria-live="polite"></div>
+    <div id="chart"></div>
+  </section>
+
+  <section class="card">
+    <div class="month">
+      <button id="prev" aria-label="Previous month">&#8249;</button>
+      <h2 id="month"></h2>
+      <button id="next" aria-label="Next month">&#8250;</button>
+    </div>
+    <div id="calendar"></div>
+    <p class="hint">Tap a day to mark or unmark a period.</p>
+    <button id="uptodate">No other period up to today</button>
+    <p class="hint" id="known"></p>
+  </section>
+
+  <section class="card">
+    <button id="import">Import CSV</button>
+    <button id="export">Export CSV</button>
+    <input type="file" id="file" accept=".csv,text/csv" hidden>
+    <p class="hint">Your data stays on this device. Export it now and then as a backup.</p>
+  </section>
+</main>
+<script src="plotly.min.js"></script>
+<script src="model.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
