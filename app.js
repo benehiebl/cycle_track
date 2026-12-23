@@ -91,16 +91,32 @@
     }
     var center = result ? result.nextStart : knownUntil();
     var range = [center - 45, center + 15];
-    var top = 1.05;
+    var top = 1.05, peaks = result ? [result.nextStart] : [], lineTop = 1;
     if (result && showYear) {
       // only the prediction: no logged periods, and the y axis fits the probabilities
       range = [Math.min(today(), result.nextStart) - 7, today() + 365];
       traces.shift();
-      top = 1.1 * Math.max.apply(null, starts.startProb.concat(result.painProb));
-      traces[traces.length - 1].y = [0, top];
+      peaks = starts.peaks.filter(function (d) { return d <= today() + 365; });
+      lineTop = 1.05 * Math.max.apply(null, starts.startProb.concat(result.painProb));
+      top = 1.35 * lineTop; // room for the date tags
+      // one dashed line per cycle, separated by nulls
+      var line = traces[traces.length - 1];
+      line.x = []; line.y = [];
+      peaks.forEach(function (d) {
+        line.x.push(iso(d), iso(d), null);
+        line.y.push(0, lineTop, null);
+      });
     }
     Plotly.react(chart, traces, {
       barmode: "overlay", dragmode: "pan",
+      // date tag on top of each dashed line, upright when there are many
+      annotations: peaks.map(function (d) {
+        var s = nice(d);
+        return { x: iso(d), y: lineTop, yanchor: "bottom", showarrow: false,
+          text: showYear ? s.slice(0, 6) : s, textangle: showYear ? -90 : 0,
+          font: { size: 13, color: "#222" }, bgcolor: "#fff", bordercolor: "#999",
+          borderwidth: 1, borderpad: 2 };
+      }),
       margin: { l: 40, r: 8, t: 40, b: 30 },
       legend: { orientation: "h", x: 0, y: -0.45, yanchor: "top" },
       xaxis: {
@@ -110,7 +126,7 @@
           { count: 6, label: "6m", step: "month", stepmode: "backward" },
           { step: "all", label: "all" }] }
       },
-      yaxis: { range: [0, top], tickformat: ".0%", fixedrange: true }
+      yaxis: { range: [0, showYear && result ? top : 1.15], tickformat: ".0%", fixedrange: true }
     }, { responsive: true, displayModeBar: false, scrollZoom: true });
   }
 

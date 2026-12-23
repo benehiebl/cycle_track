@@ -104,6 +104,7 @@
 
   // Start probability per day, for the next start and all later ones up to the day
   // `end`. The distributions get wider and flatter with every further cycle.
+  // `peaks` holds the most likely start day of each cycle.
   function forecast(periodDays, knownUntil, end) {
     var next = predict(periodDays, knownUntil);
     if (!next) return null;
@@ -111,11 +112,12 @@
     var mean = (r[n].start - r[0].start) / n, variance = 0;
     for (i = 1; i <= n; i++) variance += Math.pow(r[i].start - r[i - 1].start - mean, 2) / (n - 1);
 
-    var prob = {};
+    var prob = {}, peaks = [next.nextStart];
     next.days.forEach(function (d, j) { prob[d] = next.startProb[j]; });
     for (k = 2; ; k++) {
       var center = next.nextStart + (k - 1) * mean;
       if (center > end) break;
+      peaks.push(Math.round(center));
       // k cycles of random length, plus the uncertainty of the mean length
       var scale = Math.max(Math.sqrt(variance * (k + k * k / n)), 0.5);
       for (var d = Math.floor(center - 5 * scale); d <= Math.ceil(center + 5 * scale); d++) {
@@ -125,7 +127,7 @@
     }
     var days = Object.keys(prob).map(Number).filter(function (d) { return d <= end; })
       .sort(function (a, b) { return a - b; });
-    return { days: days, startProb: days.map(function (d) { return prob[d]; }) };
+    return { days: days, startProb: days.map(function (d) { return prob[d]; }), peaks: peaks };
   }
 
   var api = { predict: predict, forecast: forecast, runs: runs };
