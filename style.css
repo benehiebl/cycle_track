@@ -7,6 +7,7 @@ main { max-width: 640px; margin: 0 auto;
 #chart { height: 420px; touch-action: none; }
 button { font: inherit; min-height: 44px; min-width: 44px; padding: 0 14px;
   border: 1px solid #ccc; border-radius: 8px; background: #fff; color: inherit; }
+#year[aria-pressed="true"] { background: #222; border-color: #222; color: #fff; }
 .month { display: flex; justify-content: space-between; align-items: center; }
 .month h2 { font-size: 1.1rem; margin: 0; }
 #calendar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 8px; }

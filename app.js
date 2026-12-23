@@ -16,6 +16,8 @@
   var shown = new Date(today() * DAY);
   var year = shown.getUTCFullYear(), month = shown.getUTCMonth();
 
+  var showYear = false;
+
   function save() {
     localStorage.setItem(KEY, JSON.stringify(state));
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
@@ -65,6 +67,9 @@
         Math.round(p * 100) + "%)" +
         (result.nextStart < today() ? "<br><small>This date has passed. Please update the log.</small>" : "");
     }
+    $("year").hidden = !result;
+    $("year").setAttribute("aria-pressed", showYear);
+    $("year-hint").hidden = !(result && showYear);
     chart.hidden = !state.period.length;
     if (chart.hidden) return;
 
@@ -84,12 +89,41 @@
         line: { color: "#222", dash: "dash" }, hoverinfo: "skip" });
     }
     var center = result ? result.nextStart : knownUntil();
+    var range = [center - 45, center + 15];
+    if (result && showYear) {
+      var now = today();
+      range = [now - 30, now + 365];
+      var ahead = CycleModel.forecast(state.period, knownUntil(), now + 365)
+        .filter(function (p) { return p.start + p.duration > now; });
+      var days = [], info = [];
+      ahead.forEach(function (p) {
+        for (var i = 0; i < p.duration; i++) {
+          days.push(iso(p.start + i));
+          info.push(nice(p.start) + " to " + nice(p.start + p.duration - 1));
+        }
+      });
+      // drawn first, so the probabilities of the next start stay visible on top
+      traces.unshift({ type: "bar", name: "expected period", x: days,
+        y: days.map(function () { return 1; }), width: DAY, marker: { color: "#ef9a9a" },
+        customdata: info, hovertemplate: "%{customdata}<extra>expected period</extra>" });
+      // one horizontal line per period, separated by nulls
+      var rx = [], ry = [], text = [];
+      ahead.forEach(function (p) {
+        var label = nice(p.low) + " to " + nice(p.high);
+        rx.push(iso(p.low), iso(p.start), iso(p.high), null);
+        ry.push(0.9, 0.9, 0.9, null);
+        text.push(label, label, label, null);
+      });
+      traces.push({ type: "scatter", mode: "lines", name: "start range (80%)", x: rx, y: ry,
+        line: { color: "#8e2430", width: 3 }, customdata: text,
+        hovertemplate: "start %{customdata}<extra>80% range</extra>" });
+    }
     Plotly.react(chart, traces, {
       barmode: "overlay", dragmode: "pan",
       margin: { l: 40, r: 8, t: 40, b: 30 },
       legend: { orientation: "h", x: 0, y: -0.45, yanchor: "top" },
       xaxis: {
-        type: "date", range: [iso(center - 45), iso(center + 15)], rangeslider: {},
+        type: "date", range: range.map(iso), rangeslider: {},
         rangeselector: { buttons: [
           { count: 2, label: "2m", step: "month", stepmode: "backward" },
           { count: 6, label: "6m", step: "month", stepmode: "backward" },
@@ -139,6 +173,7 @@
   });
   $("prev").onclick = function () { month--; if (month < 0) { month = 11; year--; } render(); };
   $("next").onclick = function () { month++; if (month > 11) { month = 0; year++; } render(); };
+  $("year").onclick = function () { showYear = !showYear; render(); };
   $("uptodate").onclick = function () { state.knownUntil = today(); save(); render(); };
 
   // CSV format of data/data.csv: date (dd.mm.yy),period (1 or empty), one row per day
