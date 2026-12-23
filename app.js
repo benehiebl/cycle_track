@@ -81,7 +81,8 @@
     }];
     if (result) {
       var x = result.days.map(iso), next = iso(result.nextStart);
-      traces.push({ type: "bar", name: "start", x: x, y: result.startProb, width: DAY,
+      var starts = showYear ? CycleModel.forecast(state.period, knownUntil(), today() + 365) : result;
+      traces.push({ type: "bar", name: "start", x: starts.days.map(iso), y: starts.startProb, width: DAY,
         marker: { color: "orange" }, opacity: 0.7, hovertemplate: hover + "<extra>start</extra>" });
       traces.push({ type: "scatter", mode: "lines", name: "pain", x: x, y: result.painProb,
         line: { color: "royalblue" }, hovertemplate: hover + "<extra>pain</extra>" });
@@ -90,34 +91,7 @@
     }
     var center = result ? result.nextStart : knownUntil();
     var range = [center - 45, center + 15];
-    if (result && showYear) {
-      var now = today();
-      range = [now - 30, now + 365];
-      var ahead = CycleModel.forecast(state.period, knownUntil(), now + 365)
-        .filter(function (p) { return p.start + p.duration > now; });
-      var days = [], info = [];
-      ahead.forEach(function (p) {
-        for (var i = 0; i < p.duration; i++) {
-          days.push(iso(p.start + i));
-          info.push(nice(p.start) + " to " + nice(p.start + p.duration - 1));
-        }
-      });
-      // drawn first, so the probabilities of the next start stay visible on top
-      traces.unshift({ type: "bar", name: "expected period", x: days,
-        y: days.map(function () { return 1; }), width: DAY, marker: { color: "#ef9a9a" },
-        customdata: info, hovertemplate: "%{customdata}<extra>expected period</extra>" });
-      // one horizontal line per period, separated by nulls
-      var rx = [], ry = [], text = [];
-      ahead.forEach(function (p) {
-        var label = nice(p.low) + " to " + nice(p.high);
-        rx.push(iso(p.low), iso(p.start), iso(p.high), null);
-        ry.push(0.9, 0.9, 0.9, null);
-        text.push(label, label, label, null);
-      });
-      traces.push({ type: "scatter", mode: "lines", name: "start range (80%)", x: rx, y: ry,
-        line: { color: "#8e2430", width: 3 }, customdata: text,
-        hovertemplate: "start %{customdata}<extra>80% range</extra>" });
-    }
+    if (result && showYear) range = [today() - 30, today() + 365];
     Plotly.react(chart, traces, {
       barmode: "overlay", dragmode: "pan",
       margin: { l: 40, r: 8, t: 40, b: 30 },

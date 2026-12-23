@@ -102,31 +102,30 @@
     return { days: days, startProb: startProb, painProb: painProb, nextStart: days[best] };
   }
 
-  // Expected periods after the last logged one, up to the day `end`.
-  // low/high is the 80% range of the start; it widens with every further cycle.
+  // Start probability per day, for the next start and all later ones up to the day
+  // `end`. The distributions get wider and flatter with every further cycle.
   function forecast(periodDays, knownUntil, end) {
     var next = predict(periodDays, knownUntil);
-    if (!next) return [];
+    if (!next) return null;
     var r = runs(periodDays), n = r.length - 1, i, k;
     var mean = (r[n].start - r[0].start) / n, variance = 0;
     for (i = 1; i <= n; i++) variance += Math.pow(r[i].start - r[i - 1].start - mean, 2) / (n - 1);
-    var durs = r.map(function (p) { return p.end - p.start + 1; }).sort(function (a, b) { return a - b; });
-    var duration = Math.round((durs[Math.floor(n / 2)] + durs[Math.ceil(n / 2)]) / 2);
 
-    var lower = 0, upper = 10; // 90% quantile of the t distribution, by bisection
-    for (i = 0; i < 50; i++) {
-      var t = (lower + upper) / 2;
-      if (tCdf(t, n - 1) < 0.9) lower = t; else upper = t;
-    }
-
-    var out = [];
-    for (k = 1; ; k++) {
-      var start = next.nextStart + Math.round((k - 1) * mean);
-      if (start > end) return out;
+    var prob = {};
+    next.days.forEach(function (d, j) { prob[d] = next.startProb[j]; });
+    for (k = 2; ; k++) {
+      var center = next.nextStart + (k - 1) * mean;
+      if (center > end) break;
       // k cycles of random length, plus the uncertainty of the mean length
-      var half = Math.round(lower * Math.max(Math.sqrt(variance * (k + k * k / n)), 0.5));
-      out.push({ start: start, duration: duration, low: start - half, high: start + half });
+      var scale = Math.max(Math.sqrt(variance * (k + k * k / n)), 0.5);
+      for (var d = Math.floor(center - 5 * scale); d <= Math.ceil(center + 5 * scale); d++) {
+        var p = tCdf((d + 0.5 - center) / scale, n - 1) - tCdf((d - 0.5 - center) / scale, n - 1);
+        prob[d] = (prob[d] || 0) + p;
+      }
     }
+    var days = Object.keys(prob).map(Number).filter(function (d) { return d <= end; })
+      .sort(function (a, b) { return a - b; });
+    return { days: days, startProb: days.map(function (d) { return prob[d]; }) };
   }
 
   var api = { predict: predict, forecast: forecast, runs: runs };
