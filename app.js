@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  var DAY = 86400000, KEY = "cycle-data-v1";
+  var DAY = 86400000, KEY = "cycle-data-v1", MODEL_KEY = "cycle-model";
   var $ = function (id) { return document.getElementById(id); };
 
   // days are integers since 1970-01-01, so there are no time zone or DST issues
@@ -17,6 +17,7 @@
   var year = shown.getUTCFullYear(), month = shown.getUTCMonth();
 
   var showYear = false;
+  var useForest = localStorage.getItem(MODEL_KEY) === "forest";
 
   function save() {
     localStorage.setItem(KEY, JSON.stringify(state));
@@ -58,8 +59,9 @@
   function renderChart(result) {
     var chart = $("chart"), summary = $("summary"), starts;
     if (!result) {
-      summary.textContent = CycleModel.runs(state.period).length < 3
-        ? "Mark at least 3 periods (or import a CSV) to get a prediction."
+      var min = useForest ? CycleModel.FOREST_MIN_PERIODS : 3;
+      summary.textContent = CycleModel.runs(state.period).length < min
+        ? "Mark at least " + min + " periods (or import a CSV) to get a prediction."
         : "No prediction: the log is too far past the usual cycle. Is a period missing?";
     } else {
       var p = result.startProb[result.days.indexOf(result.nextStart)];
@@ -67,9 +69,13 @@
         Math.round(p * 100) + "%)" +
         (result.nextStart < today() ? "<br><small>This date has passed. Please update the log.</small>" : "");
     }
-    $("year").hidden = !result;
+    $("statistical").setAttribute("aria-pressed", !useForest);
+    $("forest").setAttribute("aria-pressed", useForest);
+    // the forest only predicts the next cycle
+    var yearly = showYear && !useForest;
+    $("year").hidden = !result || useForest;
     $("year").setAttribute("aria-pressed", showYear);
-    $("year-hint").hidden = !(result && showYear);
+    $("year-hint").hidden = !(result && yearly);
     chart.hidden = !state.period.length;
     if (chart.hidden) return;
 
@@ -81,7 +87,7 @@
     }];
     if (result) {
       var x = result.days.map(iso), next = iso(result.nextStart);
-      starts = showYear ? CycleModel.forecast(state.period, knownUntil(), today() + 365) : result;
+      starts = yearly ? CycleModel.forecast(state.period, knownUntil(), today() + 365) : result;
       traces.push({ type: "bar", name: "start", x: starts.days.map(iso), y: starts.startProb, width: DAY,
         marker: { color: "orange" }, opacity: 0.7, hovertemplate: hover + "<extra>start</extra>" });
       traces.push({ type: "scatter", mode: "lines", name: "pain", x: x, y: result.painProb,
@@ -92,7 +98,7 @@
     var center = result ? result.nextStart : knownUntil();
     var range = [center - 45, center + 15];
     var top = 1.05, peaks = result ? [result.nextStart] : [], lineTop = 1;
-    if (result && showYear) {
+    if (result && yearly) {
       // only the prediction: no logged periods, and the y axis fits the probabilities
       range = [Math.min(today(), result.nextStart) - 7, today() + 365];
       traces.shift();
@@ -113,7 +119,7 @@
       annotations: peaks.map(function (d) {
         var s = nice(d);
         return { x: iso(d), y: lineTop, yanchor: "bottom", showarrow: false,
-          text: showYear ? s.slice(0, 6) : s, textangle: showYear ? -90 : 0,
+          text: yearly ? s.slice(0, 6) : s, textangle: yearly ? -90 : 0,
           font: { size: 13, color: "#222" }, bgcolor: "#fff", bordercolor: "#999",
           borderwidth: 1, borderpad: 2 };
       }),
@@ -126,7 +132,7 @@
           { count: 6, label: "6m", step: "month", stepmode: "backward" },
           { step: "all", label: "all" }] }
       },
-      yaxis: { range: [0, showYear && result ? top : 1.15], tickformat: ".0%", fixedrange: true }
+      yaxis: { range: [0, yearly && result ? top : 1.15], tickformat: ".0%", fixedrange: true }
     }, { responsive: true, displayModeBar: false, scrollZoom: true });
   }
 
@@ -155,7 +161,7 @@
 
   function render() {
     var until = knownUntil();
-    var result = CycleModel.predict(state.period, until);
+    var result = (useForest ? CycleModel.predictForest : CycleModel.predict)(state.period, until);
     renderCalendar(result);
     renderChart(result);
     $("known").textContent = until === null ? "" : "Log complete up to " + nice(until) + ".";
@@ -171,6 +177,13 @@
   $("prev").onclick = function () { month--; if (month < 0) { month = 11; year--; } render(); };
   $("next").onclick = function () { month++; if (month > 11) { month = 0; year++; } render(); };
   $("year").onclick = function () { showYear = !showYear; render(); };
+  function selectModel(forest) {
+    useForest = forest;
+    localStorage.setItem(MODEL_KEY, forest ? "forest" : "statistical");
+    render();
+  }
+  $("statistical").onclick = function () { selectModel(false); };
+  $("forest").onclick = function () { selectModel(true); };
   $("uptodate").onclick = function () { state.knownUntil = today(); save(); render(); };
 
   // CSV format of data/data.csv: date (dd.mm.yy),period (1 or empty), one row per day

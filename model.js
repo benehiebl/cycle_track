@@ -1,4 +1,4 @@
-// Same model as notebooks/baseline.ipynb. Days are integers (days since 1970-01-01).
+// Models from notebooks/baseline.ipynb. Days are integers (days since 1970-01-01).
 (function (root) {
   "use strict";
 
@@ -73,10 +73,21 @@
     // floor avoids a zero width if all cycles so far had the same length
     var scale = Math.max(Math.sqrt(variance * (1 + 1 / n)), 0.5);
 
-    var lastStart = r[r.length - 1].start;
-    var days = [], startProb = [], total = 0;
+    var maxDur = Math.max.apply(null, durs);
+    var stillOn = [1];
+    for (k = 1; k <= maxDur; k++) {
+      var longer = durs.filter(function (d) { return d > k; }).length;
+      stillOn.push((longer + 0.5) / (durs.length + 1));
+    }
+    return daily(r[r.length - 1].start, knownUntil, mean, scale, n - 1, stillOn);
+  }
+
+  // Probabilities per day for a Student-t distributed cycle length.
+  // stillOn[k]: probability that the period lasts into its k-th day after the start.
+  function daily(lastStart, knownUntil, mean, scale, df, stillOn) {
+    var days = [], startProb = [], total = 0, i;
     for (i = 1; i <= 90; i++) {
-      var p = tCdf((i + 0.5 - mean) / scale, n - 1) - tCdf((i - 0.5 - mean) / scale, n - 1);
+      var p = tCdf((i + 0.5 - mean) / scale, df) - tCdf((i - 0.5 - mean) / scale, df);
       if (lastStart + i <= knownUntil) p = 0; // logged days without a new start
       days.push(lastStart + i);
       startProb.push(p);
@@ -86,12 +97,6 @@
     if (total < 0.01) return null;
     startProb = startProb.map(function (p) { return p / total; });
 
-    var maxDur = Math.max.apply(null, durs);
-    var stillOn = [1];
-    for (k = 1; k <= maxDur; k++) {
-      var longer = durs.filter(function (d) { return d > k; }).length;
-      stillOn.push((longer + 0.5) / (durs.length + 1));
-    }
     var painProb = days.map(function (_, j) {
       var sum = 0;
       for (var m = 0; m < stillOn.length && m <= j; m++) sum += startProb[j - m] * stillOn[m];
@@ -100,6 +105,105 @@
 
     var best = startProb.indexOf(Math.max.apply(null, startProb));
     return { days: days, startProb: startProb, painProb: painProb, nextStart: days[best] };
+  }
+
+  // --- random forest ---
+
+  function random(seed) { // mulberry32, fixed seed so the chart does not jump around
+    return function () {
+      var t = seed = (seed + 0x6D2B79F5) | 0;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function average(a) { return a.reduce(function (s, v) { return s + v; }, 0) / a.length; }
+
+  // regression tree: split on the smallest squared error until no split is possible
+  function tree(X, y, rows) {
+    var best = null;
+    function sse(part) {
+      var m = average(part.map(function (i) { return y[i]; }));
+      return part.reduce(function (s, i) { return s + (y[i] - m) * (y[i] - m); }, 0);
+    }
+    if (rows.some(function (i) { return y[i] !== y[rows[0]]; })) {
+      X[0].forEach(function (_, f) {
+        var values = rows.map(function (i) { return X[i][f]; })
+          .sort(function (a, b) { return a - b; });
+        for (var v = 1; v < values.length; v++) {
+          if (values[v] === values[v - 1]) continue;
+          var cut = (values[v] + values[v - 1]) / 2;
+          var left = rows.filter(function (i) { return X[i][f] <= cut; });
+          var right = rows.filter(function (i) { return X[i][f] > cut; });
+          var error = sse(left) + sse(right);
+          if (!best || error < best.error) best = { error: error, f: f, cut: cut, left: left, right: right };
+        }
+      });
+    }
+    if (!best) {
+      var value = average(rows.map(function (i) { return y[i]; }));
+      return function () { return value; };
+    }
+    var l = tree(X, y, best.left), r = tree(X, y, best.right);
+    return function (x) { return x[best.f] <= best.cut ? l(x) : r(x); };
+  }
+
+  // mean prediction for x of 100 trees, each grown on a bootstrap sample
+  function forest(X, y, x) {
+    var rand = random(1), sum = 0;
+    var draw = function () { return Math.floor(rand() * X.length); };
+    for (var t = 0; t < 100; t++) sum += tree(X, y, X.map(draw))(x);
+    return sum / 100;
+  }
+
+  var FOREST_MIN_PERIODS = 7;
+  var cache = {};
+
+  // Predicts the next cycle length and period duration from the last completed
+  // cycle length and the last duration. The uncertainty comes from the errors
+  // the forest made on past cycles, each predicted from earlier cycles only.
+  function predictForest(periodDays, knownUntil) {
+    var r = runs(periodDays);
+    if (r.length < FOREST_MIN_PERIODS) return null;
+    var durs = r.map(function (p) { return p.end - p.start + 1; });
+    var lengths = [], i;
+    for (i = 1; i < r.length; i++) lengths.push(r[i].start - r[i - 1].start);
+
+    var key = lengths.join() + "|" + durs.join();
+    if (cache.key !== key) {
+      var X = [], len = [], dur = [];
+      for (i = 1; i < lengths.length; i++) {
+        X.push([lengths[i - 1], durs[i]]);
+        len.push(lengths[i]);
+        dur.push(durs[i + 1]);
+      }
+      var lenErrors = [], durErrors = [];
+      // at most the last 24 cycles, to stay fast with a long log
+      for (i = Math.max(2, X.length - 24); i < X.length; i++) {
+        var past = X.slice(0, i);
+        lenErrors.push(len[i] - forest(past, len.slice(0, i), X[i]));
+        durErrors.push(dur[i] - forest(past, dur.slice(0, i), X[i]));
+      }
+      var x = [lengths[lengths.length - 1], durs[durs.length - 1]];
+      cache = {
+        key: key,
+        length: forest(X, len, x),
+        duration: forest(X, dur, x),
+        lenErrors: lenErrors,
+        durErrors: durErrors
+      };
+    }
+
+    var errors = cache.lenErrors;
+    var scale = Math.max(Math.sqrt(average(errors.map(function (e) { return e * e; }))), 0.5);
+    var samples = cache.durErrors.map(function (e) { return Math.round(cache.duration + e); });
+    var stillOn = [1];
+    for (var k = 1; k < Math.max.apply(null, samples); k++) {
+      var longer = samples.filter(function (d) { return d > k; }).length;
+      stillOn.push((longer + 0.5) / (samples.length + 1));
+    }
+    return daily(r[r.length - 1].start, knownUntil, cache.length, scale, errors.length, stillOn);
   }
 
   // Start probability per day, for the next start and all later ones up to the day
@@ -130,7 +234,8 @@
     return { days: days, startProb: days.map(function (d) { return prob[d]; }), peaks: peaks };
   }
 
-  var api = { predict: predict, forecast: forecast, runs: runs };
+  var api = { predict: predict, predictForest: predictForest,
+    FOREST_MIN_PERIODS: FOREST_MIN_PERIODS, forecast: forecast, runs: runs };
   if (typeof module !== "undefined") module.exports = api;
   else root.CycleModel = api;
 })(this);
