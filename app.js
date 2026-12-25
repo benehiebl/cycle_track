@@ -41,6 +41,21 @@
     });
     var first = toDay(year, month, 1), count = toDay(year, month + 1, 1) - first;
     var offset = (new Date(first * DAY).getUTCDay() + 6) % 7;
+    var prob = {}, likely = {};
+    if (result) {
+      // the forest only predicts the next cycle; otherwise take all cycles that
+      // can reach into the shown month
+      var cycles;
+      if (useForest) {
+        var next = {};
+        result.days.forEach(function (day, j) { next[day] = result.startProb[j]; });
+        cycles = [next];
+      } else cycles = CycleModel.forecast(state.period, knownUntil(), first + count + 60).cycles;
+      cycles.forEach(function (cycle) {
+        Object.keys(cycle).forEach(function (day) { prob[day] = (prob[day] || 0) + cycle[day]; });
+        CycleModel.likelyDays(cycle, 0.75).forEach(function (day) { likely[day] = true; });
+      });
+    }
     for (var i = 0; i < offset; i++) cal.appendChild(document.createElement("span"));
     for (var d = first; d < first + count; d++) {
       var b = document.createElement("button");
@@ -48,9 +63,16 @@
       b.textContent = d - first + 1;
       b.dataset.day = d;
       b.className = (marked ? "period " : "") + (d === now ? "today " : "") +
-        (result && d === result.nextStart ? "predicted" : "");
+        (likely[d] ? "likely " : "") + (result && d === result.nextStart ? "predicted" : "");
       b.setAttribute("aria-pressed", marked);
-      b.setAttribute("aria-label", nice(d));
+      var label = nice(d);
+      if (prob[d] >= 0.005) {
+        var small = document.createElement("small");
+        small.textContent = Math.round(prob[d] * 100) + "%";
+        b.appendChild(small);
+        label += ", start probability " + small.textContent;
+      }
+      b.setAttribute("aria-label", label);
       b.disabled = d > now;
       cal.appendChild(b);
     }
@@ -168,7 +190,8 @@
   }
 
   $("calendar").addEventListener("click", function (e) {
-    var day = Number(e.target.dataset.day);
+    var button = e.target.closest("button");
+    var day = button && Number(button.dataset.day);
     if (!day) return;
     var i = state.period.indexOf(day);
     if (i >= 0) state.period.splice(i, 1); else state.period.push(day);

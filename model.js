@@ -208,7 +208,8 @@
 
   // Start probability per day, for the next start and all later ones up to the day
   // `end`. The distributions get wider and flatter with every further cycle.
-  // `peaks` holds the most likely start day of each cycle.
+  // `peaks` holds the most likely start day of each cycle, `cycles` the separate
+  // distribution of each cycle as {day: probability}.
   function forecast(periodDays, knownUntil, end) {
     var next = predict(periodDays, knownUntil);
     if (!next) return null;
@@ -216,25 +217,41 @@
     var mean = (r[n].start - r[0].start) / n, variance = 0;
     for (i = 1; i <= n; i++) variance += Math.pow(r[i].start - r[i - 1].start - mean, 2) / (n - 1);
 
-    var prob = {}, peaks = [next.nextStart];
-    next.days.forEach(function (d, j) { prob[d] = next.startProb[j]; });
+    var prob = {}, peaks = [next.nextStart], cycles = [{}];
+    next.days.forEach(function (d, j) { prob[d] = cycles[0][d] = next.startProb[j]; });
     for (k = 2; ; k++) {
       var center = next.nextStart + (k - 1) * mean;
       if (center > end) break;
       peaks.push(Math.round(center));
+      var cycle = {};
+      cycles.push(cycle);
       // k cycles of random length, plus the uncertainty of the mean length
       var scale = Math.max(Math.sqrt(variance * (k + k * k / n)), 0.5);
       for (var d = Math.floor(center - 5 * scale); d <= Math.ceil(center + 5 * scale); d++) {
         var p = tCdf((d + 0.5 - center) / scale, n - 1) - tCdf((d - 0.5 - center) / scale, n - 1);
+        cycle[d] = p;
         prob[d] = (prob[d] || 0) + p;
       }
     }
     var days = Object.keys(prob).map(Number).filter(function (d) { return d <= end; })
       .sort(function (a, b) { return a - b; });
-    return { days: days, startProb: days.map(function (d) { return prob[d]; }), peaks: peaks };
+    return { days: days, startProb: days.map(function (d) { return prob[d]; }), peaks: peaks, cycles: cycles };
   }
 
-  var api = { predict: predict, predictForest: predictForest,
+  // The most probable days of one cycle ({day: probability}) that together hold
+  // `share` of its probability.
+  function likelyDays(cycle, share) {
+    var days = Object.keys(cycle).map(Number).sort(function (a, b) { return cycle[b] - cycle[a]; });
+    var total = days.reduce(function (s, d) { return s + cycle[d]; }, 0);
+    var out = [], sum = 0;
+    for (var i = 0; i < days.length && sum < share * total; i++) {
+      out.push(days[i]);
+      sum += cycle[days[i]];
+    }
+    return out;
+  }
+
+  var api = { likelyDays: likelyDays, predict: predict, predictForest: predictForest,
     FOREST_MIN_PERIODS: FOREST_MIN_PERIODS, forecast: forecast, runs: runs };
   if (typeof module !== "undefined") module.exports = api;
   else root.CycleModel = api;

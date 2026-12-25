@@ -12,10 +12,13 @@ button { font: inherit; min-height: 44px; min-width: 44px; padding: 0 14px;
 .month h2 { font-size: 1.1rem; margin: 0; }
 #calendar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 8px; }
 #calendar span { text-align: center; font-size: .8rem; color: #777; }
-#calendar button { min-width: 0; padding: 0; }
+#calendar button { min-width: 0; padding: 0; line-height: 1.2; }
+#calendar button small { display: block; font-size: .65rem; }
 #calendar button.period { background: #c62828; border-color: #c62828; color: #fff; }
 #calendar button.today { outline: 2px solid #222; }
 #calendar button:disabled { color: #bbb; }
+#calendar button.likely { background: #ffd58a; border-color: #e08a00; }
+#calendar button.likely:not(.period) { color: #222; }
 #calendar button.predicted { border: 2px dashed #e08a00; }
 .hint { color: #666; font-size: .85rem; }
 .models { display: flex; margin-bottom: 8px; }
