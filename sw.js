@@ -9,7 +9,8 @@ self.addEventListener("install", function (e) {
 
 self.addEventListener("fetch", function (e) {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(function (res) {
+  // no-cache: ask the server, so the browser's own cache cannot serve old files
+  e.respondWith(fetch(e.request, { cache: "no-cache" }).then(function (res) {
     if (res.ok) {
       var copy = res.clone();
       caches.open(CACHE).then(function (c) { c.put(e.request, copy); });

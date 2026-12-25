@@ -238,17 +238,12 @@
     return { days: days, startProb: days.map(function (d) { return prob[d]; }), peaks: peaks, cycles: cycles };
   }
 
-  // The most probable days of one cycle ({day: probability}) that together hold
-  // `share` of its probability.
+  // Days of one cycle ({day: probability}) that reach at least `share` of the
+  // cycle's highest probability.
   function likelyDays(cycle, share) {
-    var days = Object.keys(cycle).map(Number).sort(function (a, b) { return cycle[b] - cycle[a]; });
-    var total = days.reduce(function (s, d) { return s + cycle[d]; }, 0);
-    var out = [], sum = 0;
-    for (var i = 0; i < days.length && sum < share * total; i++) {
-      out.push(days[i]);
-      sum += cycle[days[i]];
-    }
-    return out;
+    var days = Object.keys(cycle).map(Number);
+    var max = Math.max.apply(null, days.map(function (d) { return cycle[d]; }));
+    return days.filter(function (d) { return cycle[d] >= share * max; });
   }
 
   var api = { likelyDays: likelyDays, predict: predict, predictForest: predictForest,
